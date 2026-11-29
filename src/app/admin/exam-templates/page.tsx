@@ -14,6 +14,7 @@ import { Plus, Pencil, Trash2, Clock, FileText, Search, Eye, Filter, ArrowUpDown
 import { useToast } from "@/hooks/use-toast";
 import { Input } from "@/components/ui/input";
 import ExamPreviewDialog from "@/components/exam-templates/ExamPreviewDialog";
+import { TemplateScoreExportWizard } from "@/components/exam-templates/TemplateScoreExportWizard";
 import {
     AlertDialog,
     AlertDialogAction,
@@ -75,6 +76,7 @@ export default function ExamTemplatesPage() {
     const [previewOpen, setPreviewOpen] = useState(false);
     const [previewTemplateId, setPreviewTemplateId] = useState<string | null>(null);
     const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
+    const [isAdmin, setIsAdmin] = useState(false);
 
     const handleDuplicate = async (templateId: string) => {
         try {
@@ -109,6 +111,14 @@ export default function ExamTemplatesPage() {
 
     useEffect(() => {
         fetchSubjects();
+        fetch("/api/auth/session")
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data) => {
+                if (data?.user?.role === "admin") {
+                    setIsAdmin(true);
+                }
+            })
+            .catch(() => {});
     }, []);
 
 
@@ -209,12 +219,15 @@ export default function ExamTemplatesPage() {
                         Kelola konfigurasi ujian yang dapat digunakan kembali
                     </p>
                 </div>
-                <Link href="/admin/exam-templates/create">
-                    <Button>
-                        <Plus className="mr-2 h-4 w-4" />
-                        Buat Template Baru
-                    </Button>
-                </Link>
+                <div className="flex flex-wrap items-center gap-2">
+                    {isAdmin && <TemplateScoreExportWizard />}
+                    <Link href="/admin/exam-templates/create">
+                        <Button>
+                            <Plus className="mr-2 h-4 w-4" />
+                            Buat Template Baru
+                        </Button>
+                    </Link>
+                </div>
             </div>
 
             <div className="flex flex-col md:flex-row gap-4 items-center justify-between bg-muted/30 p-4 rounded-lg border">

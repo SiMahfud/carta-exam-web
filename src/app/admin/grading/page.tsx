@@ -20,6 +20,7 @@ import { format } from "date-fns";
 import { id as idLocale } from "date-fns/locale";
 import { GradingStatsCard } from "@/components/grading/GradingStatsCard";
 import { GradingTableView } from "@/components/grading/GradingTableView";
+import { TemplateScoreExportWizard } from "@/components/exam-templates/TemplateScoreExportWizard";
 import { SavedFiltersManager } from "@/components/filters/SavedFiltersManager";
 import { AdvancedFilterPanel, FilterSection } from "@/components/filters/AdvancedFilterPanel";
 import { DatePickerWithRange } from "@/components/ui/date-range-picker";
@@ -75,6 +76,7 @@ export default function GradingPage() {
     const [batchPublishing, setBatchPublishing] = useState(false);
     const [exporting, setExporting] = useState(false);
     const [dateRange, setDateRange] = useState<DateRange | undefined>();
+    const [isAdmin, setIsAdmin] = useState(false);
 
     // Derived state for active filters count
     const activeFiltersCount = [
@@ -152,6 +154,14 @@ export default function GradingPage() {
 
     useEffect(() => {
         fetchClasses();
+        fetch("/api/auth/session")
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data) => {
+                if (data?.user?.role === "admin") {
+                    setIsAdmin(true);
+                }
+            })
+            .catch(() => {});
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -334,7 +344,8 @@ export default function GradingPage() {
                         Tinjau dan nilai hasil ujian siswa
                     </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                    {isAdmin && <TemplateScoreExportWizard />}
                     <Button
                         variant="outline"
                         onClick={handleExport}
