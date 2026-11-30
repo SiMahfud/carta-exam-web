@@ -4,8 +4,8 @@ import path from "path";
 import { z } from "zod";
 
 export const exambroVersionConfigSchema = z.object({
-    versionCode: z.number().int().positive().default(2),
-    versionName: z.string().min(1).default("1.1.0"),
+    versionCode: z.number().int().positive().default(3),
+    versionName: z.string().min(1).default("1.1.1"),
     minSupportedVersionCode: z.number().int().positive().default(1),
     forceUpdate: z.boolean().default(false),
     changelog: z.string().default(""),
@@ -23,8 +23,8 @@ export interface ExambroVersionPayload extends ExambroVersionConfig {
 }
 
 const DEFAULT_VERSION_CONFIG: ExambroVersionConfig = {
-    versionCode: 2,
-    versionName: "1.1.0",
+    versionCode: 3,
+    versionName: "1.1.1",
     minSupportedVersionCode: 1,
     forceUpdate: false,
     changelog: "",

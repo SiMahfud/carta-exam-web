@@ -42,8 +42,8 @@ android {
         applicationId = configuredAppId
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.1.1"
 
         // Konfigurasi server & branding (otomatis membaca exambro-config.properties jika ada)
         buildConfigField("String", "SCHOOL_NAME", "\"${escapeBuildConfig(configuredSchoolName)}\"")

@@ -1,7 +1,7 @@
 {
-  "versionCode": 2,
-  "versionName": "1.1.0",
+  "versionCode": 3,
+  "versionName": "1.1.1",
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
-  "changelog": "Dukungan update aplikasi langsung dari dalam CartaExambro (otomatis mengikuti alamat server online maupun LAN lokal)."
+  "changelog": "Konfigurasi khusus SMA Negeri 1 Campurdarat dengan dukungan SSO dan auto-update."
 }
