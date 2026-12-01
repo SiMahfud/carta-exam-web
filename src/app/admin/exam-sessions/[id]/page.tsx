@@ -1,12 +1,12 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowLeft, RefreshCw, Users, PlayCircle, CheckCircle, AlertTriangle, Clock, Eye, Key, Copy, RotateCcw, MoreHorizontal, Lock } from "lucide-react";
+import { ArrowLeft, ArrowUpDown, ArrowUp, ArrowDown, RefreshCw, Users, PlayCircle, CheckCircle, AlertTriangle, Clock, Eye, Key, Copy, RotateCcw, MoreHorizontal, Lock } from "lucide-react";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -126,6 +126,144 @@ function getViolationTypeLabel(type: string): string {
     return VIOLATION_LABELS[type] || type;
 }
 
+type SortField = "name" | "className" | "status" | "startTime" | "violationCount" | "score";
+type SortDirection = "asc" | "desc";
+
+function getStatusSortLabel(student: StudentProgress): string {
+    switch (student.status) {
+        case "in_progress":
+            return "Mengerjakan";
+        case "completed":
+            return "Selesai";
+        case "graded":
+            return "Selesai (Dinilai)";
+        case "terminated":
+            return student.isLateEntry ? "Terkunci (Terlambat)" : "Dihentikan";
+        case "not_started":
+        default:
+            return student.isLate ? "Belum Mulai (Terlambat)" : "Belum Mulai";
+    }
+}
+
+function getNumericScore(student: StudentProgress): number | null {
+    if (student.score !== null && student.score !== undefined) {
+        return student.score;
+    }
+    return student.status === "in_progress" ? 0 : null;
+}
+
+function getStartTimestamp(startTime: string | null): number | null {
+    if (!startTime) return null;
+    const timestamp = new Date(startTime).getTime();
+    return Number.isNaN(timestamp) ? null : timestamp;
+}
+
+function formatStartDateTime(startTime: string | null): string {
+    const timestamp = getStartTimestamp(startTime);
+    if (timestamp === null) return "-";
+    return format(new Date(timestamp), "d MMM yyyy, HH:mm", { locale: idLocale });
+}
+
+function compareDefaultOrder(a: StudentProgress, b: StudentProgress): number {
+    const classCompare = a.className.localeCompare(b.className, "id", { numeric: true, sensitivity: "base" });
+    if (classCompare !== 0) return classCompare;
+    return a.name.localeCompare(b.name, "id", { sensitivity: "base" });
+}
+
+function compareStudents(
+    a: StudentProgress,
+    b: StudentProgress,
+    sortField: SortField,
+    sortDirection: SortDirection
+): number {
+    const dir = sortDirection === "asc" ? 1 : -1;
+    let comparison = 0;
+
+    switch (sortField) {
+        case "name":
+            comparison = a.name.localeCompare(b.name, "id", { sensitivity: "base" }) * dir;
+            break;
+        case "className":
+            comparison = a.className.localeCompare(b.className, "id", { numeric: true, sensitivity: "base" }) * dir;
+            break;
+        case "status":
+            comparison = getStatusSortLabel(a).localeCompare(getStatusSortLabel(b), "id", { sensitivity: "base" }) * dir;
+            break;
+        case "startTime": {
+            const timeA = getStartTimestamp(a.startTime);
+            const timeB = getStartTimestamp(b.startTime);
+            if (timeA === null && timeB === null) {
+                comparison = 0;
+            } else if (timeA === null) {
+                return 1; // Keep unstarted students at the bottom
+            } else if (timeB === null) {
+                return -1;
+            } else {
+                comparison = (timeA - timeB) * dir;
+            }
+            break;
+        }
+        case "violationCount":
+            comparison = (a.violationCount - b.violationCount) * dir;
+            break;
+        case "score": {
+            const scoreA = getNumericScore(a);
+            const scoreB = getNumericScore(b);
+            if (scoreA === null && scoreB === null) {
+                comparison = 0;
+            } else if (scoreA === null) {
+                return 1; // Keep students without scores at the bottom
+            } else if (scoreB === null) {
+                return -1;
+            } else {
+                comparison = (scoreA - scoreB) * dir;
+            }
+            break;
+        }
+    }
+
+    if (comparison !== 0) return comparison;
+    return compareDefaultOrder(a, b);
+}
+
+interface SortableHeaderProps {
+    label: string;
+    field: SortField;
+    activeField: SortField;
+    direction: SortDirection;
+    onSort: (field: SortField) => void;
+}
+
+function SortableHeader({ label, field, activeField, direction, onSort }: SortableHeaderProps) {
+    const isActive = activeField === field;
+    return (
+        <th
+            className="p-0 text-left font-medium select-none"
+            aria-sort={isActive ? (direction === "asc" ? "ascending" : "descending") : "none"}
+        >
+            <button
+                type="button"
+                onClick={() => onSort(field)}
+                className={`w-full h-full px-4 py-3.5 flex items-center gap-1.5 text-left whitespace-nowrap hover:bg-muted/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
+                    isActive ? "text-foreground font-semibold" : "text-muted-foreground hover:text-foreground"
+                }`}
+                title={`Urutkan berdasarkan ${label}`}
+            >
+                <span>{label}</span>
+                {isActive ? (
+                    direction === "asc" ? (
+                        <ArrowUp className="h-3.5 w-3.5 text-primary shrink-0" />
+                    ) : (
+                        <ArrowDown className="h-3.5 w-3.5 text-primary shrink-0" />
+                    )
+                ) : (
+                    <ArrowUpDown className="h-3.5 w-3.5 opacity-40 shrink-0" />
+                )}
+            </button>
+        </th>
+    );
+}
+
 export default function SessionMonitorPage() {
     const params = useParams();
     const { toast } = useToast();
@@ -136,9 +274,11 @@ export default function SessionMonitorPage() {
     const [stats, setStats] = useState<SessionStats | null>(null);
     const [students, setStudents] = useState<StudentProgress[]>([]);
 
-    // Filters
+    // Filters & Sorting
     const [searchQuery, setSearchQuery] = useState("");
     const [classFilter, setClassFilter] = useState("all");
+    const [sortField, setSortField] = useState<SortField>("className");
+    const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
 
     // Bulk Actions
     const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
@@ -661,19 +801,31 @@ export default function SessionMonitorPage() {
     };
 
 
-    // Filter logic
-    const uniqueClasses = Array.from(new Set(students.map(s => s.className))).sort();
+    const handleSort = useCallback((field: SortField) => {
+        if (sortField === field) {
+            setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
+        } else {
+            setSortField(field);
+            setSortDirection("asc");
+        }
+    }, [sortField]);
 
-    const filteredStudents = students.filter(student => {
-        const matchesSearch = student.name.toLowerCase().includes(searchQuery.toLowerCase());
-        const matchesClass = classFilter === "all" || student.className === classFilter;
-        return matchesSearch && matchesClass;
-    }).sort((a, b) => {
-        // Sort by class name first, then by student name
-        const classCompare = a.className.localeCompare(b.className, 'id');
-        if (classCompare !== 0) return classCompare;
-        return a.name.localeCompare(b.name, 'id');
-    });
+    // Filter & sort logic
+    const uniqueClasses = useMemo(
+        () => Array.from(new Set(students.map((s) => s.className))).sort((a, b) => a.localeCompare(b, "id", { numeric: true, sensitivity: "base" })),
+        [students]
+    );
+
+    const filteredStudents = useMemo(() => {
+        const query = searchQuery.toLowerCase();
+        return students
+            .filter((student) => {
+                const matchesSearch = student.name.toLowerCase().includes(query);
+                const matchesClass = classFilter === "all" || student.className === classFilter;
+                return matchesSearch && matchesClass;
+            })
+            .sort((a, b) => compareStudents(a, b, sortField, sortDirection));
+    }, [students, searchQuery, classFilter, sortField, sortDirection]);
 
     if (loading) {
         return <div className="flex justify-center py-20">Memuat data monitoring...</div>;
@@ -953,18 +1105,19 @@ export default function SessionMonitorPage() {
                                     <th className="p-4 w-10">
                                         <input
                                             type="checkbox"
+                                            aria-label="Pilih semua peserta"
                                             checked={filteredStudents.length > 0 && selectedStudentIds.length === filteredStudents.length}
                                             onChange={(e) => handleSelectAll(e.target.checked)}
                                             className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
                                         />
                                     </th>
-                                    <th className="p-4 text-left font-medium">Nama Siswa</th>
-                                    <th className="p-4 text-left font-medium">Kelas</th>
-                                    <th className="p-4 text-left font-medium">Status</th>
-                                    <th className="p-4 text-left font-medium">Waktu Mulai</th>
-                                    <th className="p-4 text-left font-medium">Pelanggaran</th>
-                                    <th className="p-4 text-left font-medium">Nilai</th>
-                                    <th className="p-4 text-left font-medium">Detail</th>
+                                    <SortableHeader label="Nama Siswa" field="name" activeField={sortField} direction={sortDirection} onSort={handleSort} />
+                                    <SortableHeader label="Kelas" field="className" activeField={sortField} direction={sortDirection} onSort={handleSort} />
+                                    <SortableHeader label="Status" field="status" activeField={sortField} direction={sortDirection} onSort={handleSort} />
+                                    <SortableHeader label="Waktu Mulai" field="startTime" activeField={sortField} direction={sortDirection} onSort={handleSort} />
+                                    <SortableHeader label="Pelanggaran" field="violationCount" activeField={sortField} direction={sortDirection} onSort={handleSort} />
+                                    <SortableHeader label="Nilai" field="score" activeField={sortField} direction={sortDirection} onSort={handleSort} />
+                                    <th className="p-4 text-left font-medium text-muted-foreground">Detail</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -981,8 +1134,8 @@ export default function SessionMonitorPage() {
                                         <td className="p-4 font-medium">{student.name}</td>
                                         <td className="p-4 text-muted-foreground">{student.className}</td>
                                         <td className="p-4">{getStatusBadge(student)}</td>
-                                        <td className="p-4 text-muted-foreground">
-                                            {student.startTime ? format(new Date(student.startTime), "HH:mm") : "-"}
+                                        <td className="p-4 text-muted-foreground whitespace-nowrap">
+                                            {formatStartDateTime(student.startTime)}
                                         </td>
                                         <td className="p-4">
                                             {student.violationCount > 0 ? (
@@ -1166,21 +1319,58 @@ export default function SessionMonitorPage() {
 
                     {/* Mobile View (Card List) */}
                     <div className="block md:hidden border rounded-md overflow-hidden">
-                        {/* Mobile Select All Bar */}
+                        {/* Mobile Select All & Sort Bar */}
                         {filteredStudents.length > 0 && (
-                            <div className="flex items-center justify-between p-3 border-b bg-muted/40">
-                                <label className="flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
-                                    <input
-                                        type="checkbox"
-                                        checked={filteredStudents.length > 0 && selectedStudentIds.length === filteredStudents.length}
-                                        onChange={(e) => handleSelectAll(e.target.checked)}
-                                        className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
-                                    />
-                                    <span>Pilih Semua ({filteredStudents.length})</span>
-                                </label>
-                                <span className="text-xs text-muted-foreground">
-                                    {selectedStudentIds.length} dipilih
-                                </span>
+                            <div className="flex flex-col gap-2 p-3 border-b bg-muted/40">
+                                <div className="flex items-center justify-between">
+                                    <label className="flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
+                                        <input
+                                            type="checkbox"
+                                            checked={filteredStudents.length > 0 && selectedStudentIds.length === filteredStudents.length}
+                                            onChange={(e) => handleSelectAll(e.target.checked)}
+                                            className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
+                                        />
+                                        <span>Pilih Semua ({filteredStudents.length})</span>
+                                    </label>
+                                    <span className="text-xs text-muted-foreground">
+                                        {selectedStudentIds.length} dipilih
+                                    </span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <select
+                                        aria-label="Urutkan peserta berdasarkan"
+                                        className="flex-1 h-8 rounded-md border border-input bg-background px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+                                        value={sortField}
+                                        onChange={(e) => setSortField(e.target.value as SortField)}
+                                    >
+                                        <option value="className">Urutkan: Kelas</option>
+                                        <option value="name">Urutkan: Nama Siswa</option>
+                                        <option value="status">Urutkan: Status</option>
+                                        <option value="startTime">Urutkan: Waktu Mulai</option>
+                                        <option value="violationCount">Urutkan: Pelanggaran</option>
+                                        <option value="score">Urutkan: Nilai</option>
+                                    </select>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        className="h-8 px-2.5 text-xs gap-1"
+                                        onClick={() => setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"))}
+                                        title={sortDirection === "asc" ? "Urutan Naik (A-Z / Terkecil)" : "Urutan Turun (Z-A / Terbesar)"}
+                                    >
+                                        {sortDirection === "asc" ? (
+                                            <>
+                                                <ArrowUp className="h-3.5 w-3.5 text-primary" />
+                                                <span>Naik</span>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <ArrowDown className="h-3.5 w-3.5 text-primary" />
+                                                <span>Turun</span>
+                                            </>
+                                        )}
+                                    </Button>
+                                </div>
                             </div>
                         )}
 
@@ -1219,9 +1409,14 @@ export default function SessionMonitorPage() {
                                     <div className="grid grid-cols-3 gap-2 py-1.5 px-2.5 bg-muted/30 rounded-md text-xs">
                                         <div>
                                             <span className="text-[10px] text-muted-foreground block uppercase font-medium">Mulai</span>
-                                            <span className="font-mono text-xs">
-                                                {student.startTime ? format(new Date(student.startTime), "HH:mm") : "-"}
-                                            </span>
+                                            {getStartTimestamp(student.startTime) !== null ? (
+                                                <span className="font-mono text-[11px] leading-tight block">
+                                                    <span className="block">{format(new Date(student.startTime!), "d MMM yyyy", { locale: idLocale })}</span>
+                                                    <span className="text-muted-foreground">{format(new Date(student.startTime!), "HH:mm")}</span>
+                                                </span>
+                                            ) : (
+                                                <span className="font-mono text-xs">-</span>
+                                            )}
                                         </div>
                                         <div>
                                             <span className="text-[10px] text-muted-foreground block uppercase font-medium">Pelanggaran</span>
